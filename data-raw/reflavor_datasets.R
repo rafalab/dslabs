@@ -7,8 +7,8 @@
 # original (REFLAVORING_PLAN.md ground rule 3). Most scaled columns are the
 # original values times a fixed factor from R/reflavor_constants.R
 # (.reflavor_k), round()ed for counts; two columns use a linear range rescale
-# (.rescale_screen_time, .ux_from_height). reaction_times and real_or_ai are
-# simulated, not transformed.
+# (.rescale_screen_time, .ux_from_height). reaction_times, real_or_ai and
+# notifications_reading are simulated, not transformed.
 # Columns kept identical on purpose (dates/year, IDs/weights, bounded
 # proportions, compositional %, opaque feature matrices, free text) are
 # marked "# EXC" below.
@@ -70,6 +70,54 @@ real_or_ai <- data.frame(
   correct = as.integer(rbinom(.n_roa, 1, plogis(.eta)))
 )
 usethis::use_data(real_or_ai, overwrite = TRUE)
+
+# --- 2a-bis. notifications_reading: simulated within-subjects experiment ---
+# 90 students each read two texts (A, B), one with phone notifications on and
+# one silenced; the text-condition pairing and the order are counterbalanced
+# (four schemes). Long format: two rows per student, so the comparison is
+# paired. Per student: ability ~ N(13.5, 3.2); notification cost
+# = 1 + 0.45 (phone hours - 3.2) + N(0, 0.9), split half/half around ability;
+# text B 0.5 points harder; second text +0.3 (practice); measurement noise
+# N(0, 1.3); scores rounded and bounded to 0-20. Reading time is lognormal
+# (median 420 s), 12% slower with notifications. Left uncleaned on purpose:
+# two students' notification scores are missing, and one age is a typo (2).
+# The seed was chosen so that the paired test is clear (d_z about 0.5) while
+# a wrong independent t-test is not significant, and the cost correlates
+# with phone hours (r about 0.3).
+set.seed(122)
+.n_nr <- 90
+.nr_phone <- round(pmin(9, pmax(0.5, exp(rnorm(.n_nr, log(3), 0.5)))), 1)
+.nr_ability <- rnorm(.n_nr, 13.5, 3.2)
+.nr_cost <- 1.0 + 0.45 * (.nr_phone - 3.2) + rnorm(.n_nr, 0, 0.9)
+.nr_scheme <- sample(rep(1:4, length.out = .n_nr))
+.nr_first <- ifelse(.nr_scheme %in% c(1, 2), "silent", "notifications")
+.nr_silent_text <- ifelse(.nr_scheme %in% c(1, 3), "A", "B")
+.nr_rows <- lapply(seq_len(.n_nr), function(i) {
+  conds <- if (.nr_first[i] == "silent") c("silent", "notifications") else
+    c("notifications", "silent")
+  texts <- ifelse(conds == "silent", .nr_silent_text[i],
+                  setdiff(c("A", "B"), .nr_silent_text[i]))
+  mu <- .nr_ability[i] + ifelse(conds == "silent", .nr_cost[i] / 2, -.nr_cost[i] / 2) -
+    0.5 * (texts == "B") + c(-0.15, 0.15)
+  comp <- pmin(20L, pmax(0L, as.integer(round(mu + rnorm(2, 0, 1.3)))))
+  rt <- round(exp(rnorm(2, log(420), 0.22)) * ifelse(conds == "notifications", 1.12, 1))
+  data.frame(id = sprintf("P%02d", i), order = 1:2, text = texts, condition = conds,
+             comprehension = comp, reading_time_s = rt,
+             daily_phone_hours = .nr_phone[i])
+})
+notifications_reading <- do.call(rbind, .nr_rows)
+.nr_age <- sample(18:30, .n_nr, replace = TRUE,
+                  prob = c(8, 12, 14, 14, 12, 10, 8, 6, 5, 4, 3, 2, 2))
+notifications_reading$age <- .nr_age[match(notifications_reading$id,
+                                           sprintf("P%02d", seq_len(.n_nr)))]
+.nr_na <- sample(unique(notifications_reading$id), 2)
+notifications_reading$comprehension[notifications_reading$id %in% .nr_na &
+                                      notifications_reading$condition == "notifications"] <- NA
+notifications_reading$age[notifications_reading$id ==
+                            sample(setdiff(unique(notifications_reading$id), .nr_na), 1)] <- 2L
+notifications_reading$order <- as.integer(notifications_reading$order)
+notifications_reading$reading_time_s <- as.integer(notifications_reading$reading_time_s)
+usethis::use_data(notifications_reading, overwrite = TRUE)
 
 # --- 2b. heights -> ux_scores -------------------------------------------
 # The real (approximately normal) height distribution, linearly rescaled to a
